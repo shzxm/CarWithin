@@ -1,0 +1,33 @@
+name: iOS Dual-Stack IPv6 Build & Test
+
+on:
+  push:
+    branches:
+      - ci/verify-dual-stack-ipv6
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Swift version
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Run Swift core unit tests
+        run: swift test
+
+      - name: Run CarLife dual-stack discovery smoke test
+        run: bash Tools/test_carlife_discovery.sh
+
+      - name: Generate Xcode project and build unsigned iOS Release
+        run: |
+          python3 Tools/generate_project.py
+          xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+            -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO \
+            PRODUCT_BUNDLE_IDENTIFIER=com.hanlinzhou.SameDeviceCarPlayPoC \
+            -derivedDataPath build/ci build
