@@ -202,6 +202,7 @@ final class VideoOutputServer {
         guard let securePort else { return }
         do {
             let addresses = ReceiverConfiguration.localIPv4Addresses()
+                + [ReceiverConfiguration.wifiIPv6Address()].compactMap { $0 }
             let tlsIdentity = try LocalTLSIdentity.load(addresses: addresses)
             onLog?(CWL("{1}浏览器 HTTPS 证书（{2}）", [String(describing: tlsIdentity.created ? CWL("已生成") : CWL("已载入")), String(describing: addresses.joined(separator: ", "))]))
             if !tlsIdentity.rootDER.isEmpty { onLog?(CWL("HTTPS 根证书 SHA-256：{1}", [String(describing: LocalTLSIdentity.fingerprint(tlsIdentity.rootDER))])) }

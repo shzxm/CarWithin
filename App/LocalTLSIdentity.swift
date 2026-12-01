@@ -173,8 +173,13 @@ enum LocalTLSIdentity {
             var raw = in_addr()
             if inet_pton(AF_INET, address, &raw) == 1 {
                 names += DER.tagged(0x87, withUnsafeBytes(of: raw.s_addr) { Data($0) })
-            } else if address.hasSuffix(".sslip.io") {
-                names += DER.tagged(0x82, Data(address.utf8))
+            } else {
+                var ipv6 = in6_addr()
+                if inet_pton(AF_INET6, address, &ipv6) == 1 {
+                    names += DER.tagged(0x87, withUnsafeBytes(of: ipv6) { Data($0) })
+                } else if address.hasSuffix(".sslip.io") {
+                    names += DER.tagged(0x82, Data(address.utf8))
+                }
             }
         }
         let extensions = isRoot ? DER.sequence(

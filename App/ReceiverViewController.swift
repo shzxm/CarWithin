@@ -295,6 +295,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let airPlayRoutePicker = AVRoutePickerView()
     private let airPlayRetryButton = UIButton(type: .system)
     private let browserURLLabel = UILabel()
+    private let browserIPv6URLLabel = UILabel()
+    private let browserIPv6CopyButton = UIButton(type: .system)
     private let browserViewersLabel = UILabel()
     private let browserCopyButton = UIButton(type: .system)
     private let bluetoothSetupSwitch = UISwitch()
@@ -609,6 +611,16 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         browserCopyButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         let urlRow = UIStackView(arrangedSubviews: [browserURLLabel, browserCopyButton])
         urlRow.spacing = 10; urlRow.alignment = .center
+        browserIPv6URLLabel.font = browserURLLabel.font
+        browserIPv6URLLabel.adjustsFontSizeToFitWidth = true
+        browserIPv6URLLabel.minimumScaleFactor = 0.65
+        browserIPv6CopyButton.configuration = .tinted()
+        browserIPv6CopyButton.configuration?.image = UIImage(systemName: "doc.on.doc")
+        browserIPv6CopyButton.setTitle(CWL("复制"), for: .normal)
+        browserIPv6CopyButton.addTarget(self, action: #selector(copyIPv6VideoURL), for: .touchUpInside)
+        browserIPv6CopyButton.setContentHuggingPriority(.required, for: .horizontal)
+        let ipv6Row = UIStackView(arrangedSubviews: [browserIPv6URLLabel, browserIPv6CopyButton])
+        ipv6Row.spacing = 10; ipv6Row.alignment = .center
         secureBrowserURLLabel.font = browserURLLabel.font
         secureBrowserURLLabel.adjustsFontSizeToFitWidth = true; secureBrowserURLLabel.minimumScaleFactor = 0.65
         secureBrowserCopyButton.configuration = .tinted()
@@ -637,6 +649,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         browserCard.addArrangedSubview(browserHeader)
         browserCard.addArrangedSubview(caption(CWL("兼容模式（HTTP）")))
         browserCard.addArrangedSubview(urlRow)
+        browserCard.addArrangedSubview(ipv6Row)
         browserCard.addArrangedSubview(secureBrowserDisclosure)
         browserCard.addArrangedSubview(secureBrowserRow)
         browserCard.addArrangedSubview(browserViewersLabel)
@@ -1245,6 +1258,20 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         guard let address = browserAddress, let browserPort else { return nil }
         return "http://\(address):\(browserPort)"
     }
+    private var browserIPv6Host: String? {
+        guard let address = ReceiverConfiguration.wifiIPv6Address() else { return nil }
+        let zone = address.lowercased().hasPrefix("fe80:") ? "%25en0" : ""
+        return "[\(address)\(zone)]"
+    }
+    private var browserIPv6URL: String? {
+        guard let host = browserIPv6Host, let browserPort else { return nil }
+        return "http://\(host):\(browserPort)"
+    }
+    private var secureBrowserIPv6URL: String? {
+        guard HTTPSConfiguration.mode == .local, let host = browserIPv6Host,
+              let port = secureBrowserPort, port != browserPort else { return nil }
+        return "https://\(host):\(port)"
+    }
     private var localBrowserURL: URL? {
         browserPort.flatMap { URL(string: "http://127.0.0.1:\($0)/") }
     }
@@ -1296,6 +1323,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let unavailable = CWL("未连接 Wi-Fi")
         browserURLLabel.text = browserURL ?? (browserPort == nil ? CWL("HTTP 端口无效") : unavailable)
         browserCopyButton.isEnabled = browserURL != nil
+        browserIPv6URLLabel.text = browserIPv6URL.map { "IPv6 · \($0)" } ?? CWL("IPv6 地址暂不可用")
+        browserIPv6CopyButton.isEnabled = browserIPv6URL != nil
         secureBrowserURLLabel.text = secureBrowserURL ?? (browserPortError == nil ? unavailable : CWL("请检查 HTTPS 端口"))
         secureBrowserCopyButton.isEnabled = secureBrowserURL != nil
     }
@@ -1345,6 +1374,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         refreshVideoOutputSummary()
     }
     @objc private func copyVideoURL() { copy(browserURL, button: browserCopyButton) }
+    @objc private func copyIPv6VideoURL() { copy(browserIPv6URL, button: browserIPv6CopyButton) }
     @objc private func copySecureVideoURL() { copy(secureBrowserURL, button: secureBrowserCopyButton) }
     private func copy(_ url: String?, button: UIButton) {
         guard let url else { return }
@@ -3739,7 +3769,8 @@ extension ReceiverViewController {
         let footer = videoOutputSwitch.isOn ? nil : CWL("开启后，同一局域网的浏览器可以查看并触控 CarPlay。")
         let browser = SettingsSection(footer: footer, controls)
         guard videoOutputSwitch.isOn else { return [browser] }
-        var httpRows: [SettingsRow] = [.field(CWL("HTTP 端口"), videoOutputPortField), browserAddressRow(secure: false)]
+        var httpRows: [SettingsRow] = [.field(CWL("HTTP 端口"), videoOutputPortField), browserAddressRow(secure: false),
+                                       browserIPv6AddressRow(secure: false)]
         httpRows.append(.action(CWL("刷新地址"), icon: ("arrow.clockwise", .systemBlue)) { [unowned self] in
                 self.refreshNetworkAddresses()
                 self.reloadVisibleSettings()
@@ -3788,7 +3819,8 @@ extension ReceiverViewController {
             self.httpsTokenField.isEnabled = !self.running
             var sections = [SettingsSection(CWL("地址与证书"), footer: self.editingLockedFooter ?? CWL("本地 IP 和 sslip.io 使用这台设备的本地根证书。DuckDNS 可使用自行申请的公开 CA 证书。"), [
                 .control(CWL("地址方案"), icon: ("globe", .systemTeal), self.httpsMode),
-                .field(CWL("HTTPS 端口"), self.secureVideoOutputPortField), self.browserAddressRow(secure: true)
+                .field(CWL("HTTPS 端口"), self.secureVideoOutputPortField), self.browserAddressRow(secure: true),
+                self.browserIPv6AddressRow(secure: true)
             ])]
             switch HTTPSConfiguration.mode {
             case .local:
@@ -3844,6 +3876,15 @@ extension ReceiverViewController {
             self.copySettingsAddress(address())
         }
         row.subtitle = { address() ?? CWL("地址暂不可用") }
+        return row
+    }
+
+    private func browserIPv6AddressRow(secure: Bool) -> SettingsRow {
+        let address = { [unowned self] in secure ? self.secureBrowserIPv6URL : self.browserIPv6URL }
+        var row = SettingsRow.action(secure ? CWL("复制 IPv6 HTTPS 地址") : CWL("复制 IPv6 HTTP 地址")) { [unowned self] in
+            self.copySettingsAddress(address())
+        }
+        row.subtitle = { address() ?? CWL("IPv6 地址暂不可用（HTTPS 仅支持本地 IP 模式）") }
         return row
     }
 

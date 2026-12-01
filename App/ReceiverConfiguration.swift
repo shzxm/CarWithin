@@ -109,6 +109,30 @@ struct ReceiverConfiguration {
         localIPv4Addresses(interface: "en0").first
     }
 
+    /// Prefer a routable Wi-Fi IPv6 address; keep link-local as a fallback.
+    static func wifiIPv6Address() -> String? {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return nil }
+        defer { freeifaddrs(first) }
+        var linkLocal: String?
+        var current = first
+        while let entry = current {
+            defer { current = entry.pointee.ifa_next }
+            guard String(cString: entry.pointee.ifa_name) == "en0",
+                  entry.pointee.ifa_flags & UInt32(IFF_UP) != 0,
+                  let address = entry.pointee.ifa_addr,
+                  address.pointee.sa_family == UInt8(AF_INET6) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host,
+                              socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let value = String(cString: host).components(separatedBy: "%")[0]
+            if value == "::1" || value == "::" { continue }
+            if value.lowercased().hasPrefix("fe80:") { linkLocal = linkLocal ?? value }
+            else if !value.lowercased().hasPrefix("ff") { return value }
+        }
+        return linkLocal
+    }
+
     static func localIPv4Addresses(interface: String? = nil) -> [String] {
         var first: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&first) == 0 else { return [] }
